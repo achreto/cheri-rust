@@ -715,8 +715,9 @@ pub(crate) fn llfn_attrs_from_instance<'ll, 'tcx>(
                 "cheri-compartment",
                 cheri_compartment.as_str(),
             ));
-
-            to_add.push(llvm::CreateAttrStringValue(cx.llcx, "interrupt-state", "enabled"));
+            // `interrupt-state` is added for compartment entry points only
+            // (`apply_attrs_llfn`): LLVM gives every function with it an
+            // export table entry.
         }
     }
 

@@ -12,6 +12,9 @@
 //    whatever their visibility, and that `extern "C"` functions without it
 //    are ordinary functions even in a crate with a compartment.
 //
+// 3. Only compartment entry points get `interrupt-state`: LLVM gives every
+//    function with that attribute an export table entry.
+//
 // Note that the `#[no_mangle]` attributes here don't have a role, they are
 // just to force rustc keep the functions in the LLVM IR. Also note that
 // the order of definitions and declarations here follows the order of what
@@ -27,7 +30,7 @@
 // that it belongs to a compartment is due to the crate-wide annotation at the
 // top.
 #[no_mangle]
-// CHECK:  define dso_local cheriot_compartmentcalleecc void @public() unnamed_addr addrspace(200) #[[COMP1:[0-9]+]]
+// CHECK:  define dso_local cheriot_compartmentcalleecc void @public() unnamed_addr addrspace(200) #[[ENTRY:[0-9]+]]
 pub fn public() {
     unsafe {
         // Other compartment; needs cheriot_compartmentcallcc.
@@ -60,20 +63,20 @@ pub fn public() {
 mod prv {
     // Public, but shouldn't be marked with the compartment CC, since it's
     // effectively visible only in the current crate.
-    // CHECK: define internal void @_RNvNtCsggRB0ItIQTK_21compartment_attribute3prv17not_an_entrypoint() unnamed_addr addrspace(200) #[[COMP1]]
+    // CHECK: define internal void @_RNvNtCsggRB0ItIQTK_21compartment_attribute3prv17not_an_entrypoint() unnamed_addr addrspace(200) #[[INTERNAL:[0-9]+]]
     pub fn not_an_entrypoint() {}
 }
 
 pub mod public {
     // Public, just via a slightly less direct route.
     #[no_mangle]
-    // CHECK: define dso_local cheriot_compartmentcalleecc void @nested_entrypoint() unnamed_addr addrspace(200) #[[COMP1]]
+    // CHECK: define dso_local cheriot_compartmentcalleecc void @nested_entrypoint() unnamed_addr addrspace(200) #[[ENTRY]]
     pub fn nested_entrypoint() {}
 }
 
 // Not public: no compartment CC.
 #[no_mangle]
-// CHECK: define dso_local void @not_public() unnamed_addr addrspace(200) #[[COMP1]]
+// CHECK: define dso_local void @not_public() unnamed_addr addrspace(200) #[[INTERNAL]]
 fn not_public() {
     prv::not_an_entrypoint();
 }
@@ -97,7 +100,7 @@ unsafe extern "C" {
 // Compartment annotations should work on extern blocks too.
 #[cheri_compartment = "comp1"]
 unsafe extern "C" {
-    // CHECK: declare dso_local cheriot_compartmentcalleecc void @other_comp1_entrypoint() unnamed_addr addrspace(200) #[[COMP1]]
+    // CHECK: declare dso_local cheriot_compartmentcalleecc void @other_comp1_entrypoint() unnamed_addr addrspace(200) #[[ENTRY]]
     pub fn other_comp1_entrypoint();
 }
 
@@ -114,7 +117,9 @@ unsafe extern "C" {
     pub fn ordinary_function();
 }
 
-// CHECK-DAG: attributes #[[COMP1]] = { {{.*}}"cheri-compartment"="comp1"
+// Attributes are sorted, so `interrupt-state` would come between these two.
+// CHECK-DAG: attributes #[[INTERNAL]] = { {{.*}}"cheri-compartment"="comp1" "target-cpu"
+// CHECK-DAG: attributes #[[ENTRY]] = { {{.*}}"cheri-compartment"="comp1" "interrupt-state"="enabled"
 // CHECK-DAG: attributes #[[COMP2]] = { {{.*}}"cheri-compartment"="comp2"
 // CHECK-DAG: attributes #[[COMP3]] = { {{.*}}"cheri-compartment"="comp3"
 // CHECK-DAG: attributes #[[ORDINARY]] = { nounwind "target-cpu"

@@ -645,6 +645,17 @@ impl<'ll, 'tcx> FnAbiLlvmExt<'ll, 'tcx> for FnAbi<'tcx, Ty<'tcx>> {
                 cx.sanitizer_ignorelist.as_ref(),
             );
         }
+
+        // CHERIoT compartment entry points run with interrupts enabled unless
+        // they say otherwise, as with clang.  Only entry points: LLVM gives
+        // every function with an `interrupt-state` an export table entry.
+        if self.conv == CanonAbi::CHERIoT(CHERIoTCall::CompartmentCallee) {
+            attributes::apply_to_llfn(
+                llfn,
+                llvm::AttributePlace::Function,
+                &[llvm::CreateAttrStringValue(cx.llcx, "interrupt-state", "enabled")],
+            );
+        }
     }
 
     fn apply_attrs_callsite(&self, bx: &mut Builder<'_, 'll, 'tcx>, callsite: &'ll Value) {
