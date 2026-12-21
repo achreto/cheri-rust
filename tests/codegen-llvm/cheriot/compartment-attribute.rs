@@ -8,7 +8,9 @@
 //    CC.
 //
 // 2. Verify that the `extern "C"` functions with the `cheri_compartment`
-//    attribute are correctly generated (i.e. they have the correct CC)
+//    attribute are correctly generated (i.e. they have the correct CC), and
+//    that `extern "C"` functions without it are ordinary functions even in a
+//    crate with a compartment.
 //
 // Note that the `#[no_mangle]` attributes here don't have a role, they are
 // just to force rustc keep the functions in the LLVM IR. Also note that
@@ -25,7 +27,7 @@
 // that it belongs to a compartment is due to the crate-wide annotation at the
 // top.
 #[no_mangle]
-// CHECK:  define dso_local cheriot_compartmentcalleecc void @public() unnamed_addr addrspace(200) #0
+// CHECK:  define dso_local cheriot_compartmentcalleecc void @public() unnamed_addr addrspace(200) #[[COMP1:[0-9]+]]
 pub fn public() {
     unsafe {
         // Other compartment; needs cheriot_compartmentcallcc.
@@ -39,6 +41,11 @@ pub fn public() {
         // This one is in the same compartment: should be cheriot_compartmentcalleecc.
         // CHECK: call cheriot_compartmentcalleecc addrspace(200) void @other_comp1_entrypoint()
         other_comp1_entrypoint();
+
+        // No annotation: an ordinary function (for instance in another C
+        // file of this compartment), not an entry point of `comp1`.
+        // CHECK: call addrspace(200) void @ordinary_function()
+        ordinary_function();
     }
 
     // Public within the `prv` module but not exposed externally; normal CC.
@@ -49,20 +56,20 @@ pub fn public() {
 mod prv {
     // Public, but shouldn't be marked with the compartment CC, since it's
     // effectively visible only in the current crate.
-    // CHECK: define internal void @_RNvNtCsggRB0ItIQTK_21compartment_attribute3prv17not_an_entrypoint() unnamed_addr addrspace(200) #0
+    // CHECK: define internal void @_RNvNtCsggRB0ItIQTK_21compartment_attribute3prv17not_an_entrypoint() unnamed_addr addrspace(200) #[[COMP1]]
     pub fn not_an_entrypoint() {}
 }
 
 pub mod public {
     // Public, just via a slightly less direct route.
     #[no_mangle]
-    // CHECK: define dso_local cheriot_compartmentcalleecc void @nested_entrypoint() unnamed_addr addrspace(200) #0
+    // CHECK: define dso_local cheriot_compartmentcalleecc void @nested_entrypoint() unnamed_addr addrspace(200) #[[COMP1]]
     pub fn nested_entrypoint() {}
 }
 
 // Not public: no compartment CC.
 #[no_mangle]
-// CHECK: define dso_local void @not_public() unnamed_addr addrspace(200) #0
+// CHECK: define dso_local void @not_public() unnamed_addr addrspace(200) #[[COMP1]]
 fn not_public() {
     prv::not_an_entrypoint();
 }
@@ -72,24 +79,31 @@ unsafe extern "C" {
     // `#[link_name]` attribute to use the Itanium ABI-mangled name of the
     // export.
     #[cheri_compartment = "comp2"]
-    // CHECK: declare dso_local cheriot_compartmentcallcc void @comp2_entrypoint() unnamed_addr addrspace(200) #1
+    // CHECK: declare dso_local cheriot_compartmentcallcc void @comp2_entrypoint() unnamed_addr addrspace(200) #[[COMP2:[0-9]+]]
     pub fn comp2_entrypoint();
 }
 
 // Compartment annotations should work on extern blocks too.
 #[cheri_compartment = "comp3"]
 unsafe extern "C" {
-    // CHECK: declare dso_local cheriot_compartmentcallcc void @comp3_entrypoint() unnamed_addr addrspace(200) #2
+    // CHECK: declare dso_local cheriot_compartmentcallcc void @comp3_entrypoint() unnamed_addr addrspace(200) #[[COMP3:[0-9]+]]
     pub fn comp3_entrypoint();
 }
 
 // Compartment annotations should work on extern blocks too.
 #[cheri_compartment = "comp1"]
 unsafe extern "C" {
-    // CHECK: declare dso_local cheriot_compartmentcalleecc void @other_comp1_entrypoint() unnamed_addr addrspace(200) #0
+    // CHECK: declare dso_local cheriot_compartmentcalleecc void @other_comp1_entrypoint() unnamed_addr addrspace(200) #[[COMP1]]
     pub fn other_comp1_entrypoint();
 }
 
-// CHECK: attributes #0 = { {{.*}} "cheri-compartment"="comp1"
-// CHECK: attributes #1 = { {{.*}} "cheri-compartment"="comp2"
-// CHECK: attributes #2 = { {{.*}} "cheri-compartment"="comp3"
+// No annotation: not in a known compartment, even though the crate is in one.
+unsafe extern "C" {
+    // CHECK: declare dso_local void @ordinary_function() unnamed_addr addrspace(200) #[[ORDINARY:[0-9]+]]
+    pub fn ordinary_function();
+}
+
+// CHECK-DAG: attributes #[[COMP1]] = { {{.*}}"cheri-compartment"="comp1"
+// CHECK-DAG: attributes #[[COMP2]] = { {{.*}}"cheri-compartment"="comp2"
+// CHECK-DAG: attributes #[[COMP3]] = { {{.*}}"cheri-compartment"="comp3"
+// CHECK-DAG: attributes #[[ORDINARY]] = { nounwind "target-cpu"

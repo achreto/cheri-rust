@@ -462,21 +462,17 @@ fn apply_overrides(tcx: TyCtxt<'_>, did: LocalDefId, codegen_fn_attrs: &mut Code
 
     // CHERI-specific.
     // `extern` functions with an explicit CHERIoT compartment use that
-    // compartment, otherwise they inherit the compartment used by the
-    // containing `extern` block or crate (if any).
+    // compartment, otherwise they inherit the compartment of their `extern`
+    // block (if any).  Functions that the crate defines inherit the crate's
+    // compartment (if any).  A foreign function without an annotation is not
+    // in a known compartment: it is an ordinary function, for instance one in
+    // another C++ file of the same compartment.
     if tcx.sess.target.is_like_cheri && codegen_fn_attrs.cheri_compartment.is_none() {
-        let hid = tcx.local_def_id_to_hir_id(did);
-        // Check if it is defined in an extern block, and whether that extern block
-        // has the `#[cheri_compartment]` attribute.
-        for owner_hid in tcx.hir_parent_id_iter(hid) {
-            codegen_fn_attrs.cheri_compartment = find_attr!( tcx.hir_attrs(owner_hid), CheriCompartment {compartment_name, ..} => *compartment_name);
-            if codegen_fn_attrs.cheri_compartment.is_some() {
-                break;
-            }
-        }
-
-        if codegen_fn_attrs.cheri_compartment.is_none() {
-            codegen_fn_attrs.cheri_compartment = find_attr!( tcx.hir_krate_attrs(), CheriCompartment {compartment_name, ..} => *compartment_name);
+        if tcx.is_foreign_item(did) {
+            let block = tcx.parent_hir_id(tcx.local_def_id_to_hir_id(did));
+            codegen_fn_attrs.cheri_compartment = find_attr!(tcx.hir_attrs(block), CheriCompartment {compartment_name, ..} => *compartment_name);
+        } else {
+            codegen_fn_attrs.cheri_compartment = find_attr!(tcx.hir_krate_attrs(), CheriCompartment {compartment_name, ..} => *compartment_name);
         }
     }
 }

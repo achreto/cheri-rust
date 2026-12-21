@@ -566,11 +566,12 @@ fn fn_abi_new_uncached<'tcx>(
 
             match (maybe_function_compartment, maybe_crate_compartment) {
                 (None, Some(_)) => {
-                    // If we are here the function must not be local, otherwise the function should have the same
-                    // compartment attribute as the crate.
+                    // If we are here the function must not be local or must be
+                    // foreign (without an annotation), otherwise the function
+                    // should have the same compartment attribute as the crate.
                     //
-                    // If the function is not local, do nothing and use the "normal" CC.
-                    assert!(!fn_def_id.is_local())
+                    // Either way, do nothing and use the "normal" CC.
+                    assert!(!fn_def_id.is_local() || tcx.is_foreign_item(fn_def_id))
                 }
                 (Some(_), None) => {
                     conv = rustc_abi::CanonAbi::CHERIoT(rustc_abi::CHERIoTCall::CompartmentCall);
