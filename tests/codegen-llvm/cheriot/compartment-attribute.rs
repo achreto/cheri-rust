@@ -8,9 +8,9 @@
 //    CC.
 //
 // 2. Verify that the `extern "C"` functions with the `cheri_compartment`
-//    attribute are correctly generated (i.e. they have the correct CC), and
-//    that `extern "C"` functions without it are ordinary functions even in a
-//    crate with a compartment.
+//    attribute are correctly generated (i.e. they have the correct CC),
+//    whatever their visibility, and that `extern "C"` functions without it
+//    are ordinary functions even in a crate with a compartment.
 //
 // Note that the `#[no_mangle]` attributes here don't have a role, they are
 // just to force rustc keep the functions in the LLVM IR. Also note that
@@ -41,6 +41,10 @@ pub fn public() {
         // This one is in the same compartment: should be cheriot_compartmentcalleecc.
         // CHECK: call cheriot_compartmentcalleecc addrspace(200) void @other_comp1_entrypoint()
         other_comp1_entrypoint();
+
+        // Declared in a private `extern` block: still a compartment call.
+        // CHECK: call cheriot_compartmentcallcc addrspace(200) void @private_comp2_entrypoint()
+        private_comp2_entrypoint();
 
         // No annotation: an ordinary function (for instance in another C
         // file of this compartment), not an entry point of `comp1`.
@@ -95,6 +99,13 @@ unsafe extern "C" {
 unsafe extern "C" {
     // CHECK: declare dso_local cheriot_compartmentcalleecc void @other_comp1_entrypoint() unnamed_addr addrspace(200) #[[COMP1]]
     pub fn other_comp1_entrypoint();
+}
+
+// Not visible outside the crate, but in another compartment.
+#[cheri_compartment = "comp2"]
+unsafe extern "C" {
+    // CHECK: declare dso_local cheriot_compartmentcallcc void @private_comp2_entrypoint() unnamed_addr addrspace(200) #[[COMP2]]
+    fn private_comp2_entrypoint();
 }
 
 // No annotation: not in a known compartment, even though the crate is in one.

@@ -559,7 +559,12 @@ fn fn_abi_new_uncached<'tcx>(
             }
         }
 
-        if is_public {
+        // Calls to a foreign function in another compartment are compartment
+        // calls whatever the visibility of the declaration: declarations in
+        // a private `extern` block are common.
+        let is_foreign = tcx.is_foreign_item(fn_def_id);
+
+        if is_public || is_foreign {
             // Check if there is a crate-wide attribute that specifies the compartment for the current crate.
             let maybe_crate_compartment = find_attr!(tcx.hir_krate_attrs(), CheriCompartment {compartment_name, ..} => *compartment_name);
             let maybe_function_compartment = tcx.codegen_fn_attrs(fn_def_id).cheri_compartment;
@@ -571,7 +576,7 @@ fn fn_abi_new_uncached<'tcx>(
                     // should have the same compartment attribute as the crate.
                     //
                     // Either way, do nothing and use the "normal" CC.
-                    assert!(!fn_def_id.is_local() || tcx.is_foreign_item(fn_def_id))
+                    assert!(!fn_def_id.is_local() || is_foreign)
                 }
                 (Some(_), None) => {
                     conv = rustc_abi::CanonAbi::CHERIoT(rustc_abi::CHERIoTCall::CompartmentCall);
